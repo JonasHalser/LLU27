@@ -1,5 +1,15 @@
 # LLU 27 Supporter Zone – Installation und Betrieb
 
+## Erweiterung vom 29.11.2026: Wochenplanung, Team-Push und Loop-Korrektur
+
+- Unter „Wochenziele“ kann die aktuelle oder eine der nächsten 52 Wochen ausgewählt werden. Persönliche und gemeinsame Ziele sind ab Dienstag 00:00 Uhr in Europe/Berlin serverseitig gegen Änderungen und Löschen gesperrt. Wochenziel-Joker bleiben unabhängig davon möglich.
+- Vor dem Deployment `20261129_runner_notifications.sql` über den bestehenden SQL-Migrationsworkflow ausführen. Der bestehende Minutentakt von `bin/supporter_push.php`, die VAPID-Konfiguration und die Geräte-Abos werden weiterverwendet. Neue Läufe, neue Missionen und Joker werden an alle angemeldeten Läufer-Geräte gesendet. Der Joker nennt den betroffenen Läufer und die Frist. Der Aktivierungszeitpunkt der Migration verhindert Push-Nachrichten für alte Läufe; verspätet hochgeladene neue Läufe werden dennoch berücksichtigt. Historische Rückimporte senden keine Laufmeldungen.
+- Challenge-Punkte werden jetzt aus der addierten Laufdistanz pro UTC-Woche berechnet: `floor(Summe der Meter / 6706)`. Drei Läufe à 5 km ergeben zwei Loop-Punkte. Wochensieg-Boni, gemeinsame Punktzahl und Verlauf verwenden die korrigierten Wochenwerte automatisch. Restmeter werden nicht in die nächste Woche übertragen.
+- Nach Deployment den Workflow **Recalculate challenge since October 2026** auf `main` ausführen. Er ruft auf dem Server `php bin/rebuild_challenge.php` auf. Alle drei Läufer müssen mit Strava verbunden sein. Das Skript lädt ihre vollständigen Laufdaten seit dem 01.10.2026, bricht bei unvollständigen Abrufen ab, sichert die bisherigen Challenge-Werte privat unter `backyard_private/backups/` und ersetzt anschließend atomar auch bereits finalisierte Wochen. Fehlende Wochen werden ergänzt, inklusive Wochen ohne Lauf. Die laufende beziehungsweise noch nicht finalisierbare Vorwoche bleibt vorläufig. Wiederholung führt zum gleichen Punktestand.
+- Missionsprämien, Joker-Strafen und bereits abgerechnete Supporter-Coin-Wetten werden durch diese Challenge-Rückrechnung nicht rückgebucht. Die gemeinsame Läufer-Gesamtwertung kombiniert sie automatisch mit den korrigierten Challenge-Punkten.
+
+Die Produktions-Rückrechnung wurde lokal nicht ausgeführt. Die neuen Regel- und Integrationstests laufen im Workflow `Validate changes / Run tests`.
+
 ## Verhalten
 
 Die Supporter Zone nutzt eigene Konten, Session-Cookies und widerrufbare Remember-Tokens. Eine öffentliche Registrierung erzeugt niemals einen Eintrag in `users`. Läufer-Login, OAuth und Performance-Berechnungen bleiben bestehen. Die Challenge-Seite und Supporter-Auswertung verwenden dieselbe Funktion `challengeScore()`.

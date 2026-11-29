@@ -7,6 +7,7 @@ require_once lluPrivatePath('app/weekly_goals.php');
 require_once lluPrivatePath('app/jokers.php');
 $u=requireUser();
 $goalPeriod=weeklyGoalPeriod();
+try{$goalPeriod=weeklyGoalSelectedPeriod((string)($_GET['week']??''));}catch(RuntimeException $e){http_response_code(400);exit(h($e->getMessage()));}
 $err='';$weeklyGoalLocked=false;
 
 if($_SERVER['REQUEST_METHOD']==='POST') try {
@@ -25,7 +26,7 @@ if($_SERVER['REQUEST_METHOD']==='POST') try {
     } else {
         throw new RuntimeException('Unbekannte Aktion.');
     }
-    redirect('weekly-goals.php#weekly-goals');
+    redirect('weekly-goals.php?week='.$goalPeriod['start']->format('o-\WW').'#weekly-goals');
 } catch(Throwable $e) {
     $err=$e instanceof RuntimeException&&!($e instanceof PDOException)?$e->getMessage():'Aktion derzeit nicht möglich.';
 }
@@ -33,7 +34,7 @@ if($_SERVER['REQUEST_METHOD']==='POST') try {
 $weeklyGoals=[];$weeklyGoalStreaks=[];$teamWeeklyGoal=null;$weeklyGoalError='';
 try {
     jokerRefreshAll();
-    $weeklyGoalLocked=jokerWeeklyGoalLocked((int)$u['id'],$goalPeriod);
+    $weeklyGoalLocked=!weeklyGoalEditable($goalPeriod)||jokerWeeklyGoalLocked((int)$u['id'],$goalPeriod);
     $weeklyGoals=weeklyGoalTeam($goalPeriod);
     $weeklyGoalStreaks=weeklyGoalStreaks($goalPeriod);
     $teamWeeklyGoal=teamWeeklyGoal($goalPeriod,$weeklyGoals);
@@ -45,5 +46,6 @@ try {
 <?php require __DIR__.'/partials/navigation.php'; ?>
 <main class="shell"><header style="margin:30px 0 22px"><p class="eyebrow">LLU 27 · TRAININGSPLANUNG</p><h1 style="font-size:clamp(32px,5vw,54px);margin:7px 0">Wochenziele</h1><p class="muted">Konfiguriere dein persönliches Ziel und das gemeinsame Teamziel.</p></header>
 <?php if($err):?><p class="error"><?=h($err)?></p><?php endif;?>
+<form method="get"><label>Woche planen <select name="week"><?php $current=weeklyGoalPeriod();for($i=0;$i<=52;$i++):$option=weeklyGoalPeriod($current['start']->modify('+'.$i.' weeks'));$key=$option['start']->format('o-\WW');?><option value="<?=h($key)?>" <?=$key===$goalPeriod['start']->format('o-\WW')?'selected':''?>><?=h($option['label'])?></option><?php endfor;?></select></label><button type="submit">Woche anzeigen</button></form><p class="muted">Ziele können bis Dienstag 00:00 Uhr (Berlin) der jeweiligen Woche festgelegt und geändert werden.</p>
 <?php $weeklyGoalConfigure=true; require __DIR__.'/partials/weekly-goals.php'; ?>
 </main></body></html>

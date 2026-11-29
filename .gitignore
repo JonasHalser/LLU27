@@ -17,6 +17,7 @@ cache/
 tmp/
 
 # Backups
+backyard_private/backups/
 *.bak
 *.backup
 *.sql.gz

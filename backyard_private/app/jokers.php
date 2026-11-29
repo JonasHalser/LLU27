@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require_once __DIR__.'/bootstrap.php';
 require_once __DIR__.'/weekly_goals.php';
+require_once __DIR__.'/notifications.php';
 
 function jokerMonth(?DateTimeImmutable $now=null): array {
     $utc=new DateTimeZone('UTC');$berlin=new DateTimeZone('Europe/Berlin');
@@ -52,8 +53,8 @@ function jokerCreate(int $supporterId,int $runnerId,string $type,?DateTimeImmuta
     try {
         $q=$p->prepare('SELECT id FROM supporters WHERE id=? FOR UPDATE');$q->execute([$supporterId]);
         if(!$q->fetchColumn())throw new RuntimeException('Supporter nicht gefunden.');
-        $q=$p->prepare("SELECT id FROM users WHERE id=? AND username IN ('tim','jonas','noah')");$q->execute([$runnerId]);
-        if(!$q->fetchColumn())throw new RuntimeException('Bitte einen gültigen Läufer auswählen.');
+        $q=$p->prepare("SELECT id,display_name FROM users WHERE id=? AND username IN ('tim','jonas','noah')");$q->execute([$runnerId]);$runner=$q->fetch();
+        if(!$runner)throw new RuntimeException('Bitte einen gültigen Läufer auswählen.');
         $q=$p->prepare('SELECT id FROM supporter_jokers WHERE supporter_id=? AND joker_year=? AND joker_month=?');$q->execute([$supporterId,$month['year'],$month['month']]);
         if($q->fetchColumn())throw new RuntimeException('Du hast deinen Joker für diesen Monat bereits eingesetzt.');
 
@@ -77,7 +78,9 @@ function jokerCreate(int $supporterId,int $runnerId,string $type,?DateTimeImmuta
 
         $insert=$p->prepare('INSERT INTO supporter_jokers(supporter_id,runner_id,joker_year,joker_month,joker_type,unit,baseline_value,target_value,iso_year,iso_week,issued_at,deadline_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
         $insert->execute([$supporterId,$runnerId,$month['year'],$month['month'],$type,$unit,$baseline,$target,$isoYear,$isoWeek,$now->format('Y-m-d H:i:s'),$deadline]);
-        $id=(int)$p->lastInsertId();$p->commit();return $id;
+        $id=(int)$p->lastInsertId();
+        runnerNotify('joker:'.$id,'Supporter-Joker für '.$runner['display_name'],jokerTypeLabel($type).' – Frist: '.jokerDate($deadline).'. Bei Nichterfüllung: −3 Punkte.','competition.php#jokers');
+        $p->commit();return $id;
     } catch(Throwable $e) {if($p->inTransaction())$p->rollBack();throw $e;}
 }
 

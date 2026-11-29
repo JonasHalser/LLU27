@@ -2,10 +2,10 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
 require_once dirname(__DIR__) . '/app/bootstrap.php';
+require_once dirname(__DIR__) . '/app/challenge_totals.php';
 
 // Read-only Strava cache -> weekly scores. No Strava API requests.
-// A full loop is 6,706 metres within a SINGLE running activity.
-// For example two runs of 4 km are 0 loops, not 1 loop.
+// Add all running distances within each week before rounding to full loops.
 $pdo = db();
 $lock = fopen(dirname(__DIR__) . '/challenge.lock', 'c');
 if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) { exit("Challenge läuft bereits\n"); }
@@ -31,7 +31,7 @@ foreach ($users as $u) {
     }
 }
 
-$select = $pdo->prepare('SELECT distance_m FROM activities WHERE user_id = ? AND activity_date >= ? AND activity_date < ? AND activity_date >= ? AND cache_updated_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY');
+$select = $pdo->prepare('SELECT distance_m FROM activities WHERE user_id = ? AND activity_date >= ? AND activity_date < ? AND activity_date >= ? AND TIMESTAMPADD(SECOND,GREATEST(moving_seconds,0),activity_date)<=UTC_TIMESTAMP() AND cache_updated_at >= UTC_TIMESTAMP() - INTERVAL 7 DAY');
 $existing = $pdo->prepare('SELECT finalized FROM challenge_weekly WHERE user_id=? AND iso_year=? AND iso_week=?');
 $save = $pdo->prepare('INSERT INTO challenge_weekly(user_id,iso_year,iso_week,completed_loops,run_count,finalized,updated_at) VALUES(?,?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE completed_loops=IF(finalized=0,VALUES(completed_loops),completed_loops),run_count=IF(finalized=0,VALUES(run_count),run_count),finalized=IF(finalized=0,VALUES(finalized),finalized),updated_at=IF(finalized=0,UTC_TIMESTAMP(),updated_at)');
 
@@ -45,11 +45,8 @@ foreach ([[$lastMonday, $monday], [$monday, $monday->modify('+7 days')]] as [$st
         $existing->execute([$uid, $year, $week]);
         if ((int)$existing->fetchColumn() === 1) continue;
         $select->execute([$uid, $start->format('Y-m-d H:i:s'), $end->format('Y-m-d H:i:s'), TRAINING_START.' 00:00:00']);
-        $loops = 0; $runs = 0;
-        foreach ($select->fetchAll(PDO::FETCH_COLUMN) as $meters) {
-            $runs++;
-            $loops += (int)floor(max(0.0, (float)$meters) / 6706.0);
-        }
+        $distances=$select->fetchAll(PDO::FETCH_COLUMN);
+        $runs=count($distances);$loops=challengeLoops($distances);
         $save->execute([$uid, $year, $week, $loops, $runs, ($past && $canFinalize) ? 1 : 0]);
         echo $u['username'].' KW '.$week.'/'.$year.': '.$loops.' Loops'.(($past && $canFinalize) ? ' (final)' : '')."\n";
     }

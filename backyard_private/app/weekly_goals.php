@@ -28,11 +28,13 @@ function weeklyGoalInput(string $unit,string $value): array {
 }
 
 function weeklyGoalSave(int $userId,array $period,array $goal): void {
+    weeklyGoalAssertEditable($period);
     $q=db()->prepare('INSERT INTO weekly_goals(user_id,iso_year,iso_week,unit,target_value,updated_at) VALUES(?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE unit=VALUES(unit),target_value=VALUES(target_value),progress_value=0,achieved_at=NULL,updated_at=UTC_TIMESTAMP()');
     $q->execute([$userId,$period['year'],$period['week'],$goal['unit'],$goal['target']]);
 }
 
 function weeklyGoalDelete(int $userId,array $period): void {
+    weeklyGoalAssertEditable($period);
     $q=db()->prepare('DELETE FROM weekly_goals WHERE user_id=? AND iso_year=? AND iso_week=?');
     $q->execute([$userId,$period['year'],$period['week']]);
 }
@@ -60,7 +62,7 @@ function weeklyGoalTeam(array $period): array {
     $q=db()->prepare("SELECT u.id,u.username,u.display_name,g.unit,g.target_value,g.progress_value,g.achieved_at,
         COALESCE(SUM(a.distance_m),0) distance_m,
         COALESCE(SUM(a.moving_seconds),0) moving_seconds,
-        COALESCE(SUM(FLOOR(GREATEST(a.distance_m,0)/6706)),0) completed_loops
+        FLOOR(COALESCE(SUM(GREATEST(a.distance_m,0)),0)/6706) completed_loops
         FROM users u
         LEFT JOIN weekly_goals g ON g.user_id=u.id AND g.iso_year=? AND g.iso_week=?
         LEFT JOIN activities a ON a.user_id=u.id AND a.activity_date>=? AND a.activity_date<?
@@ -117,11 +119,13 @@ function weeklyGoalStreaks(array $period): array {
 }
 
 function teamWeeklyGoalSave(int $userId,array $period,array $goal): void {
+    weeklyGoalAssertEditable($period);
     $q=db()->prepare('INSERT INTO team_weekly_goals(iso_year,iso_week,unit,target_value,updated_by,updated_at) VALUES(?,?,?,?,?,UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE unit=VALUES(unit),target_value=VALUES(target_value),progress_value=0,achieved_at=NULL,updated_by=VALUES(updated_by),updated_at=UTC_TIMESTAMP()');
     $q->execute([$period['year'],$period['week'],$goal['unit'],$goal['target'],$userId]);
 }
 
 function teamWeeklyGoalDelete(array $period): void {
+    weeklyGoalAssertEditable($period);
     $q=db()->prepare('DELETE FROM team_weekly_goals WHERE iso_year=? AND iso_week=?');
     $q->execute([$period['year'],$period['week']]);
 }
@@ -136,6 +140,7 @@ function teamWeeklyGoal(array $period,array $teamRows): ?array {
         $totals['moving_seconds']+=(int)($row['moving_seconds']??0);
         $totals['completed_loops']+=(int)($row['completed_loops']??0);
     }
+    $totals['completed_loops']=(int)floor($totals['distance_m']/6706);
     $live=weeklyGoalProgress($totals);$goal['progress']=max($live,(float)$goal['progress_value']);
     $target=(float)$goal['target_value'];$goal['percent']=min(100.0,$goal['progress']/$target*100);
     $goal['achieved']=$goal['achieved_at']!==null||$goal['progress']>=$target;
@@ -149,4 +154,24 @@ function weeklyGoalRefreshCurrentAndPrevious(): void {
     foreach([$current,weeklyGoalPeriod($current['start']->modify('-1 day'))] as $period) {
         $team=weeklyGoalTeam($period);teamWeeklyGoal($period,$team);
     }
+}
+
+function weeklyGoalEditable(array $period,?DateTimeImmutable $now=null): bool {
+    $berlin=new DateTimeZone('Europe/Berlin');
+    $start=(new DateTimeImmutable('now',$berlin))->setISODate($period['year'],$period['week'])->setTime(0,0);
+    return ($now??new DateTimeImmutable('now',$berlin))<$start->modify('+1 day');
+}
+
+function weeklyGoalAssertEditable(array $period): void {
+    if(!weeklyGoalEditable($period))throw new RuntimeException('Wochenziele sind ab Dienstag 00:00 Uhr (Berlin) gesperrt. Bitte plane die nächste Woche.');
+}
+
+function weeklyGoalSelectedPeriod(string $value): array {
+    if($value==='')return weeklyGoalPeriod();
+    if(!preg_match('/^(\d{4})-W(\d{2})$/D',$value,$m))throw new RuntimeException('Ungültige Kalenderwoche.');
+    $date=(new DateTimeImmutable('now',new DateTimeZone('UTC')))->setISODate((int)$m[1],(int)$m[2])->setTime(0,0);
+    if($date->format('o-\WW')!==$value)throw new RuntimeException('Ungültige Kalenderwoche.');
+    $current=weeklyGoalPeriod();
+    if($date<$current['start']||$date>$current['start']->modify('+52 weeks'))throw new RuntimeException('Bitte die aktuelle oder eine der nächsten 52 Wochen auswählen.');
+    return weeklyGoalPeriod($date);
 }

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/bootstrap.php';
+require_once __DIR__.'/notifications.php';
 
 function missionInput(array $input,?DateTimeImmutable $now=null): array {
     $title=trim((string)($input['title']??''));
@@ -44,9 +45,15 @@ function missionInput(array $input,?DateTimeImmutable $now=null): array {
 }
 
 function missionCreate(int $supporterId,array $mission): int {
-    $q=db()->prepare('INSERT INTO supporter_missions(supporter_id,title,description,unit,target_value,points,acceptance_mode,deadline_at) VALUES(?,?,?,?,?,?,?,?)');
+    $p=db();$p->beginTransaction();
+    try{
+    $q=$p->prepare('INSERT INTO supporter_missions(supporter_id,title,description,unit,target_value,points,acceptance_mode,deadline_at) VALUES(?,?,?,?,?,?,?,?)');
     $q->execute([$supporterId,$mission['title'],$mission['description'],$mission['unit'],$mission['target'],$mission['points'],$mission['mode'],$mission['deadline']]);
-    return (int)db()->lastInsertId();
+    $id=(int)db()->lastInsertId();
+    runnerNotify('mission:'.$id,'Neue Supporter-Mission',$mission['title'],'missions.php');
+    $p->commit();
+    return $id;
+    }catch(Throwable $e){if($p->inTransaction())$p->rollBack();throw $e;}
 }
 
 function missionCancel(int $supporterId,int $missionId): void {
