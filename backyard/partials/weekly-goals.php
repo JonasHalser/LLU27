@@ -10,7 +10,7 @@ foreach($weeklyGoals as $goalRow) if((int)$goalRow['id']===(int)$u['id']) {$ownG
  <?php if($teamWeeklyGoal): $teamUnit=(string)$teamWeeklyGoal['unit']; $teamTarget=(float)$teamWeeklyGoal['target_value'];?>
   <div class="team-goal-progress"><strong><?=h(weeklyGoalValue((float)$teamWeeklyGoal['progress'],$teamUnit))?> / <?=h(weeklyGoalValue($teamTarget,$teamUnit))?></strong><progress max="<?=h((string)$teamTarget)?>" value="<?=h((string)min((float)$teamWeeklyGoal['progress'],$teamTarget))?>"><?=h((string)round((float)$teamWeeklyGoal['percent']))?> %</progress><p><?=h((string)round((float)$teamWeeklyGoal['percent']))?> % erreicht<?=$teamWeeklyGoal['achieved']?' · Gemeinsam geschafft!':''?></p><?php if($teamWeeklyGoal['updated_by_name']):?><small>Zuletzt gesetzt von <?=h($teamWeeklyGoal['updated_by_name'])?></small><?php endif;?></div>
  <?php else:?><p class="weekly-goal-empty">Für diese Woche wurde noch kein Teamziel gesetzt.</p><?php endif;?></div>
- <?php if($weeklyGoalConfigure):?>
+ <?php if($weeklyGoalConfigure&&weeklyGoalEditable($goalPeriod)):?>
  <form method="post" class="weekly-goal-form"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="team_goal_save"><label>Teamziel<input type="number" name="goal_value" min="0.01" max="10080" step="0.01" required value="<?=h($teamWeeklyGoal?(string)(float)$teamWeeklyGoal['target_value']:'')?>" placeholder="z. B. 150"></label><label>Einheit<select name="goal_unit" required><?php foreach(['km'=>'Kilometer','minutes'=>'Minuten','hours'=>'Stunden','loops'=>'Loops'] as $unit=>$label):?><option value="<?=h($unit)?>" <?=($teamWeeklyGoal['unit']??'km')===$unit?'selected':''?>><?=h($label)?></option><?php endforeach;?></select></label><button class="btn" type="submit">Teamziel speichern</button></form>
  <?php if($teamWeeklyGoal):?><form method="post" class="weekly-goal-remove" onsubmit="return confirm('Gemeinsames Teamziel wirklich löschen?')"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="team_goal_delete"><button class="outline" type="submit">Teamziel löschen</button></form><?php endif;?>
  <?php endif;?></div>
@@ -27,7 +27,7 @@ foreach($weeklyGoals as $goalRow) if((int)$goalRow['id']===(int)$u['id']) {$ownG
  <?php endforeach;?>
  </div>
  <?php if($weeklyGoalConfigure):?>
- <?php if(!empty($weeklyGoalLocked)):?><p class="error">Ein Supporter-Joker hat dein Wochenziel um 20 % erhöht. Das Ziel ist deshalb bis zum Ende dieser Woche gesperrt.</p><?php else:?>
+ <?php if(!empty($weeklyGoalLocked)):?><p class="error">Dein Wochenziel ist bis zum Ende dieser Woche gesperrt (Dienstag-Frist oder Supporter-Joker).</p><?php else:?>
  <form method="post" class="weekly-goal-form"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="weekly_goal_save">
   <label>Mein Ziel<input type="number" name="goal_value" min="0.01" max="10080" step="0.01" required value="<?=h($ownGoal?(string)(float)$ownGoal['target_value']:'')?>" placeholder="z. B. 50"></label>
   <label>Einheit<select name="goal_unit" required><?php foreach(['km'=>'Kilometer','minutes'=>'Minuten','hours'=>'Stunden','loops'=>'Loops'] as $unit=>$label):?><option value="<?=h($unit)?>" <?=($ownGoal['unit']??'km')===$unit?'selected':''?>><?=h($label)?></option><?php endforeach;?></select></label>
@@ -36,6 +36,6 @@ foreach($weeklyGoals as $goalRow) if((int)$goalRow['id']===(int)$u['id']) {$ownG
  <?php if($ownGoal):?><form method="post" class="weekly-goal-remove" onsubmit="return confirm('Wochenziel für diese Woche wirklich löschen?')"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="weekly_goal_delete"><button class="outline" type="submit">Mein Ziel löschen</button></form><?php endif;?>
  <?php endif;?>
  <?php endif;?>
- <p class="team-disclaimer">Der Fortschritt basiert auf den aktuell synchronisierten Strava-Läufen im siebentägigen Cache. Ein Loop zählt nur, wenn 6,706 km innerhalb eines einzelnen Laufs vollständig erreicht wurden.</p>
+ <p class="team-disclaimer">Alle Laufdistanzen der Woche werden addiert. Je vollständigen 6,706 km zählt ein Loop.</p>
  <?php endif;?>
 </section>

@@ -29,3 +29,24 @@ foreach($jobs as $job) {
     if(!$failed || (int)$job['attempts']>=4) $p->prepare('DELETE FROM supporter_push_jobs WHERE id=?')->execute([$job['id']]);
     else $p->prepare('UPDATE supporter_push_jobs SET attempts=attempts+1,available_at=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 5 MINUTE) WHERE id=?')->execute([$job['id']]);
 }
+
+// Team events use the same subscribed devices and VAPID configuration as cheers.
+$events=$p->query("SELECT d.event_key,d.subscription_id,d.attempts,e.title,e.body,e.target_path,s.subscription
+    FROM runner_notification_deliveries d JOIN runner_notification_events e ON e.event_key=d.event_key
+    JOIN push_subscriptions s ON s.id=d.subscription_id
+    WHERE d.delivered_at IS NULL AND d.attempts<5 AND d.available_at<=UTC_TIMESTAMP()
+        AND e.created_at>=UTC_TIMESTAMP()-INTERVAL 2 DAY ORDER BY e.created_at LIMIT 100")->fetchAll();
+foreach($events as $event){
+    try{
+        $data=pushValidate(json_decode(dec($event['subscription']),true,16,JSON_THROW_ON_ERROR));
+        $report=$push->sendOneNotification(Minishlink\WebPush\Subscription::create($data),json_encode([
+            'title'=>$event['title'],'body'=>$event['body'],'path'=>$event['target_path'],'tag'=>$event['event_key'],
+        ],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
+        if($report->isSuccess())$p->prepare('UPDATE runner_notification_deliveries SET delivered_at=UTC_TIMESTAMP() WHERE event_key=? AND subscription_id=?')->execute([$event['event_key'],$event['subscription_id']]);
+        elseif($report->isSubscriptionExpired())$p->prepare('DELETE FROM push_subscriptions WHERE id=?')->execute([$event['subscription_id']]);
+        else $p->prepare('UPDATE runner_notification_deliveries SET attempts=attempts+1,available_at=UTC_TIMESTAMP()+INTERVAL 5 MINUTE WHERE event_key=? AND subscription_id=?')->execute([$event['event_key'],$event['subscription_id']]);
+    }catch(Throwable $e){
+        $p->prepare('UPDATE runner_notification_deliveries SET attempts=attempts+1,available_at=UTC_TIMESTAMP()+INTERVAL 5 MINUTE WHERE event_key=? AND subscription_id=?')->execute([$event['event_key'],$event['subscription_id']]);
+        error_log('LLU27 event push failed: '.$event['event_key']);
+    }
+}

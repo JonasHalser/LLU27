@@ -9,7 +9,7 @@ $approved=array_map('intval',db()->query('SELECT runner_id FROM supporter_sharin
 $allApproved=count($team)===3 && count(array_intersect(array_column($team,'id'),$approved))===3;
 $stats=[];
 // Aggregate only explicitly approved runners. No activity details leave the server.
-$q=db()->prepare("SELECT COUNT(a.id) runs,COALESCE(SUM(a.distance_m),0)/1000 km,COALESCE(SUM(FLOOR(GREATEST(a.distance_m,0)/6706)),0) loops,COALESCE(SUM(IF(a.activity_date>=?,a.distance_m,0)),0)/1000 week_km FROM activities a JOIN users u ON u.id=a.user_id JOIN supporter_sharing s ON s.runner_id=u.id WHERE u.id=? AND a.activity_date>='".TRAINING_START." 00:00:00' AND a.cache_updated_at>=UTC_TIMESTAMP()-INTERVAL 7 DAY");
+$q=db()->prepare("SELECT COUNT(a.id) runs,COALESCE(SUM(a.distance_m),0)/1000 km,FLOOR(COALESCE(SUM(GREATEST(a.distance_m,0)),0)/6706) loops,COALESCE(SUM(IF(a.activity_date>=?,a.distance_m,0)),0)/1000 week_km FROM activities a JOIN users u ON u.id=a.user_id JOIN supporter_sharing s ON s.runner_id=u.id WHERE u.id=? AND a.activity_date>='".TRAINING_START." 00:00:00' AND a.cache_updated_at>=UTC_TIMESTAMP()-INTERVAL 7 DAY");
 foreach($team as $runner) if(in_array((int)$runner['id'],$approved,true)) { $q->execute([(new DateTimeImmutable('now',new DateTimeZone('UTC')))->modify('monday this week')->setTime(0,0)->format('Y-m-d H:i:s'),$runner['id']]); $stats[$runner['username']]=$q->fetch(); }
 supporterHead('Hallo '.$u['display_name'],$u); ?>
 <p>Gemeinsam bis zum nächsten Loop. Aktuell: <?=h($week['key'])?> (Challenge-Zeit: UTC).</p>

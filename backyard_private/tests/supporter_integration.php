@@ -12,6 +12,7 @@ require_once $private.'/app/missions.php';
 require_once $private.'/app/jokers.php';
 $p=db(); if($p->query('SELECT DATABASE()')->fetchColumn()!=='llu27_test') throw new RuntimeException('Unsafe database.');
 $checks=0;
+$p->exec("UPDATE runner_notification_events SET created_at=UTC_TIMESTAMP()-INTERVAL 1 DAY WHERE event_key='system:enabled'");
 function test(bool $ok,string $label): void {global $checks; if(!$ok) throw new RuntimeException('FAIL: '.$label); $checks++;}
 foreach(['tim','jonas','noah'] as $name) $p->prepare('INSERT INTO users(username,display_name,password_hash,start_date) VALUES(?,?,?,?)')->execute([$name,ucfirst($name),password_hash('runner-password',PASSWORD_DEFAULT),'2026-01-01']);
 // Keep the fixture compatible with both older and current base schemas.
@@ -84,6 +85,9 @@ test(isset($cookies['supporter']['llu27_supporter_remember']),'remember issued')
 [$status,$body]=request('supporter/cheers.php');test($status===200&&str_contains($body,'Team anfeuern')&&str_contains($body,'Letzte Anfeuerungen'),'supporter cheering page');
 [$status,$body]=request('supporter/profile.php');test($status===200&&str_contains($body,'Push-Benachrichtigungen'),'supporter profile and push partial');
 [$status,$missionPage]=request('supporter/missions.php');test($status===200&&str_contains($missionPage,'Missionen vergeben')&&str_contains($missionPage,'value="exclusive"'),'supporter mission form');
+$sub=$p->prepare('INSERT INTO push_subscriptions(runner_id,endpoint_hash,subscription) VALUES(?,?,?)');
+foreach($team as $member)$sub->execute([$member['id'],hash('sha256','fixture-'.$member['id']),enc('{}')]);
+$p->prepare('INSERT INTO push_subscriptions(supporter_id,endpoint_hash,subscription) VALUES(?,?,?)')->execute([$sid,hash('sha256','supporter-fixture'),enc('{}')]);
 $missionCsrf=token($missionPage);$missionDeadline=(new DateTimeImmutable('+3 days',new DateTimeZone('Europe/Berlin')))->setTime(23,0)->format('Y-m-d\TH:i');
 [$status]=request('supporter/missions.php',['csrf'=>$missionCsrf,'action'=>'create','title'=>'20 Kilometer exklusiv','description'=>'Nur der erste Läufer darf starten.','unit'=>'km','target_value'=>'20','points'=>'3','acceptance_mode'=>'exclusive','deadline_at'=>$missionDeadline]);test($status===302,'exclusive mission created');
 [$status,$missionPage]=request('supporter/missions.php');$missionCsrf=token($missionPage);
@@ -91,6 +95,7 @@ $missionCsrf=token($missionPage);$missionDeadline=(new DateTimeImmutable('+3 day
 [$status,$missionPage]=request('supporter/missions.php');$missionCsrf=token($missionPage);
 [$status]=request('supporter/missions.php',['csrf'=>$missionCsrf,'action'=>'create','title'=>'60 Minuten laufen','description'=>'Bewegungszeit sammeln.','unit'=>'minutes','target_value'=>'60','points'=>'1','acceptance_mode'=>'all','deadline_at'=>$missionDeadline]);test($status===302,'time mission created');
 test((int)$p->query('SELECT COUNT(*) FROM supporter_missions')->fetchColumn()===3,'missions persisted');
+test((int)$p->query("SELECT COUNT(*) FROM runner_notification_deliveries WHERE event_key LIKE 'mission:%'")->fetchColumn()===9,'mission notifications target three runner devices only');
 [$status,$body]=request('supporter/index.php');test($status===200&&!str_contains($body,'20 Kilometer exklusiv'),'supporter dashboard has no mission content');
 [$status]=request('dashboard.php');test($status===302,'supporter denied runner dashboard');
 [$status,$body]=request('index.php'); $runnerCsrf=token($body);
@@ -100,14 +105,25 @@ test($status===200&&substr_count(strtolower($body),'<!doctype html>')===1&&str_c
 test(str_contains($body,'href="weekly-goals.php"')&&!str_contains($body,'value="weekly_goal_save"')&&!str_contains($body,'value="team_goal_save"')&&!str_contains($body,'Wochenziele konfigurieren'),'dashboard weekly goals are read only');
 test(str_contains($body,'href="competition.php"')&&!str_contains($body,'20 Kilometer exklusiv')&&!str_contains($body,'value="accept"'),'runner dashboard links to combined competition page only');
 [$status,$goalPage]=request('weekly-goals.php');
-test($status===200&&str_contains($goalPage,'value="weekly_goal_save"')&&str_contains($goalPage,'value="team_goal_save"'),'weekly goal settings page');
-$goalCsrf=token($goalPage);$period=weeklyGoalPeriod();weeklyGoalSave((int)$team[1]['id'],$period,['unit'=>'loops','target'=>4]);
-[$status]=request('weekly-goals.php',['csrf'=>$goalCsrf,'action'=>'weekly_goal_save','goal_unit'=>'hours','goal_value'=>'3.5']);test($status===302,'weekly goal saved');
-test((int)$p->query('SELECT COUNT(*) FROM weekly_goals')->fetchColumn()===2,'team weekly goals persisted');
+test($status===200,'weekly goal settings page');
+$period=weeklyGoalPeriod();$future=weeklyGoalPeriod($period['start']->modify('+7 days'));$futurePath='weekly-goals.php?week='.$future['start']->format('o-\WW');
+[$status,$goalPage]=request($futurePath);$goalCsrf=token($goalPage);
+test(str_contains($goalPage,'value="weekly_goal_save"')&&str_contains($goalPage,'value="team_goal_save"'),'future weekly goal settings available');
+[$status]=request($futurePath,['csrf'=>$goalCsrf,'action'=>'weekly_goal_save','goal_unit'=>'hours','goal_value'=>'3.5']);test($status===302,'future weekly goal saved');
+if(!weeklyGoalEditable($period)){
+    [$status,$lockedPage]=request('weekly-goals.php',['csrf'=>$goalCsrf,'action'=>'weekly_goal_save','goal_unit'=>'km','goal_value'=>'1']);
+    test($status===200&&str_contains($lockedPage,'ab Dienstag'),'current weekly goal rejects late edits');
+}
+// Seed current-week fixtures directly: production edits are closed after Monday.
+$seed=$p->prepare('INSERT INTO weekly_goals(user_id,iso_year,iso_week,unit,target_value,updated_at) VALUES(?,?,?,?,?,UTC_TIMESTAMP())');
+$seed->execute([$runner,$period['year'],$period['week'],'hours',3.5]);
+$seed->execute([(int)$team[1]['id'],$period['year'],$period['week'],'loops',4]);
+test((int)$p->query('SELECT COUNT(*) FROM weekly_goals')->fetchColumn()===3,'current and future weekly goals persisted');
 $newSupporter=(int)$p->query("SELECT id FROM supporters WHERE username='new_support'")->fetchColumn();
 [$status,$jokerPage]=request('supporter/jokers.php');test($status===200&&str_contains($jokerPage,'Punkte unter Druck')&&str_contains($jokerPage,'value="weekly_boost"'),'supporter joker form');$jokerCsrf=token($jokerPage);
 [$status]=request('supporter/jokers.php',['csrf'=>$jokerCsrf,'action'=>'create','runner_id'=>$team[1]['id'],'joker_type'=>'weekly_boost']);test($status===302,'monthly weekly goal joker created');
 test((float)$p->query('SELECT target_value FROM weekly_goals WHERE user_id='.(int)$team[1]['id'].' AND iso_year='.$period['year'].' AND iso_week='.$period['week'])->fetchColumn()===5.0,'weekly goal joker raises target and rounds loops up');
+test((int)$p->query("SELECT COUNT(*) FROM runner_notification_deliveries WHERE event_key LIKE 'joker:%'")->fetchColumn()===3,'joker notification reaches all subscribed runners');
 [$status,$duplicateJoker]=request('supporter/jokers.php',['csrf'=>$jokerCsrf,'action'=>'create','runner_id'=>$runner,'joker_type'=>'next_run_150']);test($status===200&&str_contains($duplicateJoker,'bereits eingesetzt'),'one joker per supporter and month');
 try{jokerAssertWeeklyGoalEditable((int)$team[1]['id'],$period);test(false,'boosted weekly goal locked');}catch(RuntimeException $e){test(true,'boosted weekly goal locked');}
 $p->prepare('INSERT INTO activities(id,user_id,name,activity_date,distance_m,moving_seconds,elevation_m,cache_updated_at) VALUES(?,?,?,?,?,?,0,UTC_TIMESTAMP())')->execute([99001,$runner,'Goal test',$period['start']->modify('+1 day')->format('Y-m-d H:i:s'),12000,14400]);
@@ -117,10 +133,11 @@ $history=$p->prepare('INSERT INTO weekly_goals(user_id,iso_year,iso_week,unit,ta
 foreach([-1,-2] as $offset){$past=weeklyGoalPeriod($period['start']->modify($offset.' week'));$history->execute([$runner,$past['year'],$past['week'],'km',10,10]);}
 [$status,$body]=request('dashboard.php');test($status===200&&str_contains($body,'3 Wochen in Folge'),'weekly goal streak visible');
 [$status,$goalPage]=request('weekly-goals.php');$teamCsrf=token($goalPage);
-[$status]=request('weekly-goals.php',['csrf'=>$teamCsrf,'action'=>'team_goal_save','goal_unit'=>'km','goal_value'=>'100']);test($status===302,'team goal saved');
-test((int)$p->query('SELECT COUNT(*) FROM team_weekly_goals')->fetchColumn()===1,'team goal persisted');
+[$status]=request($futurePath,['csrf'=>$teamCsrf,'action'=>'team_goal_save','goal_unit'=>'km','goal_value'=>'100']);test($status===302,'future team goal saved');
+$p->prepare('INSERT INTO team_weekly_goals(iso_year,iso_week,unit,target_value,updated_at) VALUES(?,?,\'km\',100,UTC_TIMESTAMP())')->execute([$period['year'],$period['week']]);
+test((int)$p->query('SELECT COUNT(*) FROM team_weekly_goals')->fetchColumn()===2,'team goals persisted');
 [$status,$body]=request('dashboard.php');test($status===200&&str_contains($body,'GEMEINSAME MISSION')&&str_contains($body,'100,0 km'),'team goal visible');
-test((float)$p->query('SELECT progress_value FROM team_weekly_goals')->fetchColumn()===12.0,'team goal progress persisted');
+test((float)$p->query('SELECT MAX(progress_value) FROM team_weekly_goals')->fetchColumn()===12.0,'team goal progress persisted');
 [$status,$missionPage]=request('competition.php');test($status===200&&str_contains($missionPage,'20 Kilometer exklusiv')&&str_contains($missionPage,'Ein Loop für alle'),'combined runner competition page');$runnerMissionCsrf=token($missionPage);
 $exclusiveMission=(int)$p->query("SELECT id FROM supporter_missions WHERE title='20 Kilometer exklusiv'")->fetchColumn();
 $openMission=(int)$p->query("SELECT id FROM supporter_missions WHERE title='Ein Loop für alle'")->fetchColumn();
@@ -138,6 +155,10 @@ $p->exec('UPDATE supporter_mission_entries SET accepted_at=UTC_TIMESTAMP()-INTER
 $p->prepare('INSERT INTO activities(id,user_id,name,activity_date,distance_m,moving_seconds,elevation_m,cache_updated_at) VALUES(?,?,?,UTC_TIMESTAMP()-INTERVAL 2 HOUR,?,?,0,UTC_TIMESTAMP())')->execute([99002,$runner,'Mission test',21000,7200]);
 $p->prepare('INSERT INTO activities(id,user_id,name,activity_date,distance_m,moving_seconds,elevation_m,cache_updated_at) VALUES(?,?,?,UTC_TIMESTAMP()-INTERVAL 1 HOUR,?,?,0,UTC_TIMESTAMP())')->execute([99003,(int)$team[1]['id'],'Open mission test',7000,3000]);
 $p->prepare('INSERT INTO activities(id,user_id,name,activity_date,distance_m,moving_seconds,elevation_m,cache_updated_at) VALUES(?,?,?,UTC_TIMESTAMP()+INTERVAL 1 HOUR,?,?,0,UTC_TIMESTAMP())')->execute([99004,$runner,'Future mission test',50000,60]);
+runnerNotifyNewRuns($runner);runnerNotifyNewRuns($runner);
+test((int)$p->query("SELECT COUNT(*) FROM runner_notification_events WHERE event_key='run:99002'")->fetchColumn()===1,'run event deduplicated across syncs');
+test((int)$p->query("SELECT COUNT(*) FROM runner_notification_deliveries WHERE event_key='run:99002'")->fetchColumn()===3,'new run notifies all runner devices');
+test((int)$p->query("SELECT COUNT(*) FROM runner_notification_events WHERE event_key='run:99004'")->fetchColumn()===0,'future unfinished run does not notify');
 $p->prepare("UPDATE supporter_jokers SET deadline_at=UTC_TIMESTAMP()-INTERVAL 1 MINUTE WHERE supporter_id=? AND joker_type='weekly_boost'")->execute([$newSupporter]);
 jokerRefreshAll();
 test($p->query("SELECT status FROM supporter_jokers WHERE supporter_id=$newSupporter")->fetchColumn()==='failed','expired weekly joker fails');

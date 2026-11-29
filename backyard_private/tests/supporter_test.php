@@ -5,6 +5,7 @@ require_once dirname(__DIR__).'/app/push.php';
 require_once dirname(__DIR__).'/app/weekly_goals.php';
 require_once dirname(__DIR__).'/app/missions.php';
 require_once dirname(__DIR__).'/app/jokers.php';
+require_once dirname(__DIR__).'/app/challenge_totals.php';
 $checks=0;
 function check(bool $condition,string $name): void { global $checks; if(!$condition) throw new RuntimeException('FAIL: '.$name); $checks++; }
 function rejects(callable $f,string $name): void { try { $f(); } catch(RuntimeException $e) { check(true,$name); return; } check(false,$name); }
@@ -34,6 +35,19 @@ check(challengeScore($rows)['history'][0]['winners']===[],'zero loop week has no
 check(challengeScore(array_slice($rows,0,2))['history'][0]['complete']===false,'missing runner');
 check(challengeScore([])['ranking'][0]['points']===0,'empty scoreboard');
 $utc=new DateTimeZone('UTC');
+check(challengeLoops([5000,5000,5000])===2,'short runs combine into weekly loop points');
+check(challengeLoops([6705,1])===1,'loop boundary across runs');
+check(challengeLoops([])===0,'empty week has no loops');
+$corrected=[];
+foreach(['tim'=>[5000,5000,5000],'jonas'=>[7000],'noah'=>[]] as $name=>$distances)$corrected[]=['username'=>$name,'iso_year'=>2026,'iso_week'=>40,'completed_loops'=>challengeLoops($distances),'run_count'=>count($distances),'finalized'=>1];
+$correctedScore=challengeScore($corrected);
+check($correctedScore['history'][0]['winners']===['tim']&&$correctedScore['board']['tim']['points']===7,'aggregated distances reassign weekly bonus and total points');
+$lockPeriod=weeklyGoalPeriod(new DateTimeImmutable('2026-11-23 12:00:00',$utc));
+check(weeklyGoalEditable($lockPeriod,new DateTimeImmutable('2026-11-23 22:59:59',$utc)),'Monday Berlin remains editable');
+check(!weeklyGoalEditable($lockPeriod,new DateTimeImmutable('2026-11-23 23:00:00',$utc)),'Tuesday Berlin exact cutoff locks');
+check(!weeklyGoalEditable($lockPeriod,new DateTimeImmutable('2026-11-29 12:00:00',$utc)),'past cutoff locked');
+$summerPeriod=weeklyGoalPeriod(new DateTimeImmutable('2027-06-07 12:00:00',$utc));
+check(!weeklyGoalEditable($summerPeriod,new DateTimeImmutable('2027-06-07 22:00:00',$utc)),'Tuesday cutoff observes Berlin summer time');
 $betWeek=supporterWeek(new DateTimeImmutable('2026-10-19 18:00:00',$utc));
 check($betWeek['deadline']->format('Y-m-d H:i:s')==='2026-10-21 21:59:59','Wednesday Berlin cutoff');
 check(supporterWeek($betWeek['deadline']->modify('-1 second'))['open'],'before cutoff');
