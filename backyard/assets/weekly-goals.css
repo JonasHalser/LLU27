@@ -1,0 +1,39 @@
+.goal-planner { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--edge); scroll-margin-top: 28px; }
+.goal-planner-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; }
+.goal-planner-heading h2 { font-size: clamp(26px,4vw,36px); line-height: 1.2; margin: 6px 0; }
+.goal-planner-heading p { margin: 6px 0; }
+.goal-planner-badge { flex-shrink: 0; padding: 8px 13px; border: 1px solid #754028; border-radius: 999px; background: #38251f; color: #ffba96; font-size: 12px; font-weight: 700; }
+.goal-week-switcher { display: grid; grid-template-columns: 60px minmax(0,1fr) 60px; gap: 18px; align-items: center; padding: clamp(18px,3vw,30px); border: 1px solid #805035; border-radius: 20px; background: radial-gradient(ellipse at top,rgba(252,76,2,.13),transparent 75%),#111d2c; }
+.goal-week-arrow { display: grid; place-items: center; width: 60px; height: 60px; border: 1px solid #526176; border-radius: 16px; background: #223044; font-size: 28px; text-decoration: none; transition: background .15s,border-color .15s; }
+a.goal-week-arrow:hover { background: #384458; border-color: #ff9b66; }
+.goal-week-arrow.is-disabled { opacity: .3; cursor: not-allowed; }
+.goal-week-selection { min-width: 0; text-align: center; }
+.goal-week-selection label { display: block; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: #ffb491; }
+.goal-week-selection select { display: block; width: min(100%,430px); min-height: 64px; margin: 5px auto; padding: 8px 12px; border: 1px solid transparent; border-radius: 12px; color: #fff; background: #182537; font: 800 clamp(20px,3vw,32px)/1.3 system-ui,sans-serif; text-align: center; cursor: pointer; }
+.goal-week-selection select:hover { border-color: #805035; }
+.goal-week-selection option { font-size: 18px; background: #182537; color: #fff; }
+.goal-week-selection>span { display: block; color: #b8c6d5; font-size: 14px; font-variant-numeric: tabular-nums; }
+.goal-week-arrow:focus-visible,.goal-week-selection select:focus-visible,.goal-planner a:focus-visible { outline: 3px solid #ffb491; outline-offset: 4px; }
+.goal-planner-hint { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: center; padding: 12px 2px 22px; font-size: 12px; color: var(--muted); }
+.goal-planner-hint p { margin: 0; }
+.goal-planner-hint a { color: #ffb491; text-underline-offset: 3px; }
+.goal-editor-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; }
+.goal-editor { min-width: 0; padding: 22px; border: 1px solid #3b4b5f; border-radius: 16px; background: #111d2b; }
+.goal-editor h3 { margin: 4px 0 20px; font-size: 23px; }
+.goal-editor .weekly-goal-form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; padding-top: 0; border: 0; }
+.goal-editor .weekly-goal-form label { min-width: 0; font-size: 13px; }
+.goal-editor .weekly-goal-form input,.goal-editor .weekly-goal-form select { width: 100%; min-height: 50px; font-size: 16px; border-radius: 10px; }
+.goal-editor .weekly-goal-form .btn { grid-column: 1/-1; min-height: 48px; margin-top: 6px; }
+.goal-editor .weekly-goal-remove { margin: 12px 0 0; }
+.goal-editor-locked { color: #d2bd9e; background: #30291f; border: 1px solid #625238; border-radius: 12px; padding: 14px; font-size: 13px; }
+@media(max-width:700px) {
+ .goal-editor-grid { grid-template-columns: 1fr; }
+ .goal-planner-heading { align-items: flex-start; flex-wrap: wrap; }
+ .goal-week-switcher { grid-template-columns: 44px minmax(0,1fr) 44px; gap: 8px; padding: 16px 10px; }
+ .goal-week-arrow { width: 44px; height: 50px; border-radius: 12px; font-size: 23px; }
+ .goal-week-selection label { font-size: 9px; letter-spacing: .5px; }
+ .goal-week-selection select { min-height: 58px; font-size: 19px; padding: 8px 3px; }
+ .goal-week-selection>span { font-size: 12px; }
+ .goal-editor { padding: 18px; }
+}
+@media(prefers-reduced-motion:reduce) { .goal-week-arrow { transition: none; } }
