@@ -36,6 +36,11 @@ function jokerDistanceTarget(float $average,string $type): float {
     return round($average*$factor,2);
 }
 
+function jokerRunDeadline(DateTimeImmutable $issuedAt): DateTimeImmutable {
+    // Real elapsed hours, including across month changes and daylight saving.
+    return $issuedAt->setTimezone(new DateTimeZone('UTC'))->modify('+30 hours');
+}
+
 function jokerAverageDistance(int $runnerId): float {
     $q=db()->prepare("SELECT AVG(GREATEST(a.distance_m,0)) FROM activities a JOIN users u ON u.id=a.user_id WHERE a.user_id=? AND a.activity_date>='".TRAINING_START." 00:00:00' AND TIMESTAMPADD(SECOND,GREATEST(a.moving_seconds,0),a.activity_date)<=UTC_TIMESTAMP() AND a.distance_m>0 AND a.cache_updated_at>=UTC_TIMESTAMP()-INTERVAL 7 DAY");
     $q->execute([$runnerId]);$average=(float)$q->fetchColumn();
@@ -71,8 +76,7 @@ function jokerCreate(int $supporterId,int $runnerId,string $type,?DateTimeImmuta
             $update->execute([$target,$runnerId,$isoYear,$isoWeek]);
         } else {
             $baseline=jokerAverageDistance($runnerId);$target=jokerDistanceTarget($baseline,$type);
-            $deadlineAt=$type==='run_30h'?$now->modify('+30 hours'):$month['end'];
-            if($deadlineAt>$month['end'])$deadlineAt=$month['end'];
+            $deadlineAt=$type==='run_30h'?jokerRunDeadline($now):$month['end'];
             $deadline=$deadlineAt->format('Y-m-d H:i:s');
         }
 
@@ -101,7 +105,13 @@ function jokerResolve(int $id,string $status,?array $activity=null): void {
 }
 
 function jokerRefreshAll(): void {
-    $p=db();$active=$p->query("SELECT * FROM supporter_jokers WHERE status='active' ORDER BY issued_at,id")->fetchAll();
+    $p=db();
+    // Repair existing active 30h jokers shortened by the old month-end cap,
+    // before checking expiration so they cannot fail on the shortened deadline.
+    $p->exec("UPDATE supporter_jokers SET deadline_at=TIMESTAMPADD(HOUR,30,issued_at)
+        WHERE joker_type='run_30h' AND status='active'
+        AND deadline_at<TIMESTAMPADD(HOUR,30,issued_at)");
+    $active=$p->query("SELECT * FROM supporter_jokers WHERE status='active' ORDER BY issued_at,id")->fetchAll();
     if(!$active)return;
     $periods=[];
     foreach($active as $joker)if($joker['joker_type']==='weekly_boost') {

@@ -163,12 +163,13 @@ $p->prepare("UPDATE supporter_jokers SET deadline_at=UTC_TIMESTAMP()-INTERVAL 1 
 jokerRefreshAll();
 test($p->query("SELECT status FROM supporter_jokers WHERE supporter_id=$newSupporter")->fetchColumn()==='failed','expired weekly joker fails');
 jokerCreate($sid,$runner,'run_30h');
-$p->prepare("UPDATE supporter_jokers SET issued_at=UTC_TIMESTAMP()-INTERVAL 3 HOUR,deadline_at=UTC_TIMESTAMP()+INTERVAL 27 HOUR WHERE supporter_id=? AND joker_type='run_30h'")->execute([$sid]);
+$p->prepare("UPDATE supporter_jokers SET issued_at=UTC_TIMESTAMP()-INTERVAL 3 HOUR,deadline_at=UTC_TIMESTAMP()-INTERVAL 1 MINUTE WHERE supporter_id=? AND joker_type='run_30h'")->execute([$sid]);
 $p->prepare('INSERT INTO supporters(username,display_name,password_hash) VALUES(?,?,?)')->execute(['joker_next','Next Joker',password_hash('support-password',PASSWORD_DEFAULT)]);$nextJokerSupporter=(int)$p->lastInsertId();
 jokerCreate($nextJokerSupporter,$runner,'next_run_150');
 $p->prepare("UPDATE supporter_jokers SET issued_at=UTC_TIMESTAMP()-INTERVAL 3 HOUR WHERE supporter_id=? AND joker_type='next_run_150'")->execute([$nextJokerSupporter]);
 jokerRefreshAll();
 test($p->query("SELECT status FROM supporter_jokers WHERE supporter_id=$sid")->fetchColumn()==='succeeded','thirty hour joker succeeds with qualifying run');
+test((int)$p->query("SELECT TIMESTAMPDIFF(SECOND,issued_at,deadline_at) FROM supporter_jokers WHERE supporter_id=$sid")->fetchColumn()===108000,'shortened active joker repaired before expiry evaluation');
 test($p->query("SELECT status FROM supporter_jokers WHERE supporter_id=$nextJokerSupporter")->fetchColumn()==='failed','next run joker fails on short next run');
 [$status,$runnerCompetition]=request('competition.php');test($status===200&&str_contains($runnerCompetition,'Joker für dich')&&str_contains($runnerCompetition,'Joker nicht geschafft'),'combined page shows joker results');
 test(str_contains($runnerCompetition,'Geschafft · +3 Punkte'),'exclusive mission completed');
