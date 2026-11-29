@@ -46,5 +46,6 @@ try {
 <?php require __DIR__.'/partials/navigation.php'; ?>
 <main class="shell"><header style="margin:30px 0 22px"><p class="eyebrow">LLU 27 · TRAININGSPLANUNG</p><h1 style="font-size:clamp(32px,5vw,54px);margin:7px 0">Wochenziele</h1><p class="muted">Konfiguriere dein persönliches Ziel und das gemeinsame Teamziel.</p></header>
 <?php if($err):?><p class="error"><?=h($err)?></p><?php endif;?>
+<form method="get"><label>Woche planen <select name="week"><?php $current=weeklyGoalPeriod();for($i=0;$i<=52;$i++):$option=weeklyGoalPeriod($current['start']->modify('+'.$i.' weeks'));$key=$option['start']->format('o-\WW');?><option value="<?=h($key)?>" <?=$key===$goalPeriod['start']->format('o-\WW')?'selected':''?>><?=h($option['label'])?></option><?php endfor;?></select></label><button type="submit">Woche anzeigen</button></form><p class="muted">Ziele können bis Dienstag 00:00 Uhr (Berlin) der jeweiligen Woche festgelegt und geändert werden.</p>
 <?php $weeklyGoalConfigure=true; require __DIR__.'/partials/weekly-goals.php'; ?>
 </main></body></html>
