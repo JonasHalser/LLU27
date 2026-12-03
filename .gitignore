@@ -3,6 +3,7 @@
 .env
 .env.*
 !.env.example
+backyard_private/.master-password-*
 *.pem
 *.key
 

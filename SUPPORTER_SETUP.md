@@ -54,6 +54,7 @@ Bestehende `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, `APP_URL` und 
 
 | Variable | Zweck |
 |---|---|
+| `MASTER_PASSWORD_HASH` | Hash des Masterpassworts für Passwort-Resets von Läufern und Supportern. Wird durch `bin/setup_master_password.php` eingerichtet. Ohne gültigen Hash ist der Reset deaktiviert. |
 | `SUPPORTER_RATE_KEY` | Separater zufälliger Schlüssel für gehashte Rate-Limit-Kennungen; mindestens 32 zufällige Bytes. Fallback ist der vorhandene `TOKEN_KEY`. |
 | `SUPPORTER_DAILY_COIN_REWARD` | LLU-Coins pro Berliner Kalendertag; optional, Standardwert `10`. |
 | `SUPPORTER_PRIVACY_URL` | Optional: HTTPS-Link zum bereitgestellten Datenschutztext. |
@@ -64,6 +65,26 @@ Bestehende `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`, `APP_URL` und 
 | `VAPID_SUBJECT` | Kontakt, beispielsweise `mailto:betreiber@example.org`. |
 
 Zufallswert für `SUPPORTER_RATE_KEY`: `php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"`. Keine echten Schlüssel in Dokumentation eintragen.
+
+## Passwort-Reset und konkretes Masterpasswort
+
+Es gibt **kein voreingestelltes Masterpasswort**. Das folgende Kommando erzeugt ein zufälliges Masterpasswort, speichert ausschließlich dessen Hash in der vorhandenen privaten `.env` und zeigt das konkrete Passwort einmal im Terminal an.
+
+Nach dem Übertragen der neuen Dateien auf Hostinger im privaten SSH-Terminal ausführen:
+
+```sh
+php /home/u489447694/domains/zjung-partyband.de/backyard_private/bin/setup_master_password.php
+```
+
+Die Ausgabe lautet `Masterpasswort eingerichtet: …`. Der Wert hinter dem Doppelpunkt ist dein tatsächliches Masterpasswort. Sofort im Passwortmanager speichern und nur beim Betreiber behalten. Der Hash in `MASTER_PASSWORD_HASH` ist nicht das Passwort. Das Kommando nicht als Cronjob oder in GitHub Actions ausführen, da es das Passwort ausgibt. Es verändert keine Datenbankzugänge und ersetzt ein vorhandenes Masterpasswort nur mit dem ausdrücklich angehängten Argument `--rotate`. Ein vergessenes Masterpasswort lässt sich nicht aus dem Hash zurücklesen; mit `--rotate` wird ein neues erzeugt. Zum Deaktivieren `MASTER_PASSWORD_HASH` aus der privaten `.env` entfernen.
+
+Auf beiden Loginseiten führt „Passwort vergessen?“ zum Reset: `/backyard/reset-password.php` für Läufer und `/backyard/supporter/reset-password.php` für Supporter. Der Betreiber gibt dort den Benutzernamen des betroffenen Kontos, das Masterpasswort und zweimal das neue Kontopasswort ein. Das neue Passwort benötigt mindestens 12 Zeichen und höchstens 72 Bytes. Danach meldet sich der Nutzer normal mit dem neuen Passwort an. Das Masterpasswort selbst erlaubt keine normale Anmeldung.
+
+CSRF-Schutz und gemeinsame Versuchslimits für beide Rollen sind aktiv: fünf Versuche pro IP und 50 insgesamt pro 15 Minuten. Der Reset widerruft bestehende Sitzungen und alle Remember-Tokens des Kontos. Passwortänderung und Token-Löschung erfolgen in einer Transaktion. Trainingsdaten bleiben erhalten. Bereits vor dieser Codeänderung bestehende Läufer-Sitzungen erfordern einmalig eine neue Anmeldung.
+
+Die bestehenden Migrationen `20261024_supporter.sql` und `remember_tokens.sql` müssen installiert sein; eine zusätzliche SQL-Migration ist nicht nötig. Ohne private `.env` und eingerichtetes Masterpasswort ist kein Reset möglich. Die lokale Arbeitskopie enthält keine `.env`; die Einrichtung auf dem Server wurde hier nicht ausgeführt.
+
+Prüfungen: `php backyard_private/tests/master_password_setup_test.php` prüft die Einrichtung isoliert mit temporären Dateien. Die Reset-HTTP-Tests sind in `backyard_private/tests/password_reset_integration.php` enthalten und werden vom bestehenden `supporter_integration.php` mit dessen isolierter Testdatenbank aufgerufen. PHP-Lint und Laufzeittests konnten hier mangels installiertem PHP nicht ausgeführt werden.
 
 ## Composer und VAPID
 

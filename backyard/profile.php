@@ -102,6 +102,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             forgetRememberCookie();
             session_regenerate_id(true);
+            $_SESSION['password_version'] = hash('sha256', $hash);
             $_SESSION['csrf'] = bin2hex(random_bytes(24));
 
             $success = 'Passwort geändert. Dauerhafte Anmeldungen wurden widerrufen.';

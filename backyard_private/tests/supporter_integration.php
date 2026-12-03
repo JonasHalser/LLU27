@@ -192,6 +192,7 @@ test(($cookies['restore']['llu27_supporter_remember']??'')!==$remember,'remember
 [$status,$body]=request('supporter/logout.php');$csrf=token($body);$remember=$cookies['supporter']['llu27_supporter_remember'];
 [$status]=request('supporter/logout.php',['csrf'=>$csrf]);test($status===302,'logout');
 $cookies['replay']=['llu27_supporter_remember'=>$remember];[$status]=request('supporter/index.php',null,'replay');test($status===302,'remember revoked');
+require __DIR__.'/password_reset_integration.php';
 $p->prepare('DELETE FROM supporters WHERE id=?')->execute([$sid]);
 test((int)$p->query('SELECT COUNT(*) FROM supporter_tips')->fetchColumn()===0,'tips cascade');
 test((int)$p->query('SELECT COUNT(*) FROM users')->fetchColumn()===3,'runner accounts preserved');
