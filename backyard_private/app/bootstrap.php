@@ -12,7 +12,12 @@ function csrf():string{safeSession();return $_SESSION['csrf']??=bin2hex(random_b
 function verifyCsrf():void{if(!hash_equals(csrf(),(string)($_POST['csrf']??'')))throw new RuntimeException('Ungültige Formularanfrage.');}
 function h(mixed $v):string{return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
 function redirect(string $to):never{header('Location: '.url($to),true,302);exit;}
-function currentUser():?array{safeSession();if(!isset($_SESSION['user_id']))restoreRememberedUser();if(!isset($_SESSION['user_id']))return null;$s=db()->prepare('SELECT id,username,display_name FROM users WHERE id=?');$s->execute([$_SESSION['user_id']]);$user=$s->fetch();if(!$user)return null;$user['start_date']=TRAINING_START;return $user;}
+function currentUser():?array{
+ safeSession();if(!isset($_SESSION['user_id']))restoreRememberedUser();if(!isset($_SESSION['user_id']))return null;
+ $s=db()->prepare('SELECT id,username,display_name,password_hash FROM users WHERE id=?');$s->execute([$_SESSION['user_id']]);$user=$s->fetch();
+ if(!$user||!hash_equals(hash('sha256',$user['password_hash']),(string)($_SESSION['password_version']??''))){$_SESSION=[];forgetRememberCookie();return null;}
+ unset($user['password_hash']);$user['start_date']=TRAINING_START;return $user;
+}
 function requireUser():array{$u=currentUser();if(!$u)redirect('index.php');return $u;}
 function isSupporterAdminRunner(int $userId):bool{$ids=array_filter(array_map('intval',explode(',',cfg('SUPPORTER_ADMIN_RUNNER_IDS'))));return $userId>0&&in_array($userId,$ids,true);}
 function cryptoKey():string{$raw=base64_decode(cfg('TOKEN_KEY'),true);if($raw===false||strlen($raw)!==32)throw new RuntimeException('TOKEN_KEY muss 32 Byte Base64 sein.');return $raw;}
@@ -47,11 +52,15 @@ function issueRememberToken(int $userId):void{
 function restoreRememberedUser():void{
  $value=(string)($_COOKIE[rememberCookieName()]??'');
  if(!preg_match('/^([a-f0-9]{24})\.([a-f0-9]{64})$/D',$value,$m))return;
- $q=db()->prepare('SELECT user_id,token_hash,expires_at FROM remember_tokens WHERE selector=?');
+ $p=db();$p->beginTransaction();
+ try{
+ $q=$p->prepare('SELECT t.user_id,t.token_hash,t.expires_at,u.password_hash FROM remember_tokens t JOIN users u ON u.id=t.user_id WHERE t.selector=? FOR UPDATE');
  $q->execute([$m[1]]);$row=$q->fetch();
- if(!$row||strtotime($row['expires_at'].' UTC')<=time()||!hash_equals($row['token_hash'],hash('sha256',$m[2]))){revokeRememberToken();return;}
+ if(!$row||strtotime($row['expires_at'].' UTC')<=time()||!hash_equals($row['token_hash'],hash('sha256',$m[2]))){revokeRememberToken();$p->commit();return;}
  // Token bei jeder Wiederanmeldung rotieren (Replay eines alten Cookies wird wertlos).
  $del=db()->prepare('DELETE FROM remember_tokens WHERE selector=?');$del->execute([$m[1]]);
- session_regenerate_id(true);$_SESSION['user_id']=(int)$row['user_id'];
+ session_regenerate_id(true);$_SESSION['user_id']=(int)$row['user_id'];$_SESSION['password_version']=hash('sha256',$row['password_hash']);
  issueRememberToken((int)$row['user_id']);
+ $p->commit();
+ }catch(Throwable $e){if($p->inTransaction())$p->rollBack();unset($_SESSION['user_id'],$_SESSION['password_version']);throw $e;}
 }
